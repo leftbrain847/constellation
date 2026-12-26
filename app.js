@@ -8,11 +8,13 @@ const store = {
 };
 
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const in_range = p => p && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180 && typeof p.lat === 'number' && typeof p.lon === 'number' && typeof p.name === 'string';
 const guess = C.zone_place[zone] || C.default_place;
-const saved = store.get('place');
+const saved = in_range(store.get('place')) ? store.get('place') : null;
 const state = {
   mode: 'drag',                 // drag | sensors
-  place: saved && Number.isFinite(saved.lat) && Number.isFinite(saved.lon) ? saved : { name: guess, lat: C.places[guess][0], lon: C.places[guess][1], guessed: true },
+  need_place: !saved && !C.zone_place[zone],   // no idea where they are: ask before showing answers
+  place: saved || { name: guess, lat: C.places[guess][0], lon: C.places[guess][1], guessed: true },
   sky: null, axes: E.look_axes(180, 30), look: { az: 180, alt: 30 }, slew: null,
   fov: C.view.fov, con: null, tapped: null,
   target: null, result: null, answer: null, moving: null, screen: 'intro', message: '',
@@ -67,10 +69,15 @@ function no_sensors(why) {
   go('blocked');
 }
 
+// The phone may measure direction from a new zero after a restart, so any earlier alignment is void.
+const reset_alignment = () => Object.assign(state.sensor, { offset: null, locked: false, raw: null });
+const enter = () => go(state.need_place ? 'place' : 'live');
+document.addEventListener('visibilitychange', () => { if (!document.hidden && state.mode === 'sensors') reset_alignment(); });
+
 function listen() {
-  state.sensor.events = 0;
+  reset_alignment(); state.sensor.events = 0;
   window.addEventListener(sensor_type, on_orientation);
-  state.mode = 'sensors'; go('live');
+  state.mode = 'sensors'; enter();
   setTimeout(() => { if (state.mode === 'sensors' && !state.sensor.events) no_sensors('No sensor readings arrived.'); }, C.sensors.silence_ms);
 }
 
@@ -104,8 +111,11 @@ const aim_error = () => {
 };
 const has_north = () => state.mode === 'drag' || state.sensor.offset !== null;
 
+const can_line_up = o => state.mode === 'sensors' && state.sensor.raw && o.kind !== 'sun' && o.kind !== 'constellation' && o.mag <= C.identify.line_up_max_mag && o.alt >= C.identify.line_up_alt[0] && o.alt <= C.identify.line_up_alt[1];
 function line_up(id) {
-  const o = find(id), s = state.sensor, aim = E.to_azalt(state.axes.forward);
+  const o = find(id), s = state.sensor;
+  if (!can_line_up(o)) return go('live');
+  const aim = E.to_azalt(state.axes.forward);
   s.offset = (s.offset || 0) + E.wrap180(o.az - aim.az); s.locked = true;
   state.axes = E.device_axes(s.raw.alpha, s.raw.beta, s.raw.gamma, s.offset, screen.orientation?.angle ?? window.orientation ?? 0);
   state.message = `Lined up on ${o.name === o.short ? o.name : o.name.replace('The', 'the')}`; go('live');
@@ -311,6 +321,7 @@ function select(o, patch = null) {
 function look_at(o) {
   state.target = o;
   state.con = o.kind === 'constellation' ? o.id : null;
+  if (o.alt < 0) return;
   if (state.mode === 'drag') state.slew = { from: { ...state.look }, to: { az: o.az, alt: o.alt }, t0: performance.now() };
 }
 
@@ -322,7 +333,7 @@ const motion_row = () => `<h2>What is it doing?</h2><div class="pair">${[['still
 const motion_text = name => state.moving ? `<p style="margin-top:10px" role="status">${esc(C.motion_answers[state.moving].replace('{name}', name))}</p>` : '';
 
 const where_now = o => o.alt < 0 ? 'Below the horizon right now.' : cap(where(o)) + '.';
-const line_up_row = o => state.mode === 'sensors' && o.kind !== 'sun' && o.mag < 3 ? `<h2>Is the map off?</h2><p class="soft">Put the real ${esc(mid(o).replace(/^the /, ''))} inside the white circle, then line up.</p><button data-do="lineup" data-id="${esc(o.id)}" style="width:100%">Line up on ${esc(mid(o))}</button>` : '';
+const line_up_row = o => can_line_up(o) ? `<h2>Is the map off?</h2><p class="soft">Put the real ${esc(mid(o).replace(/^the /, ''))} inside the white circle, then line up.</p><button data-do="lineup" data-id="${esc(o.id)}" style="width:100%">Line up on ${esc(mid(o))}</button>` : '';
 const MILES_PER_AU = 92955807;
 function card(o) {
   const inside = o.con ? ` in ${o.con}` : '', facts = [];
@@ -357,6 +368,7 @@ const panels = {
   },
   tapped: () => {
     const { o, patch } = state.tapped;
+    if (!o && state.sky.limit < 0) return `<h1>Too light out</h1><p>Stars and most planets show up after sunset.</p><button class="main" data-do="live">Close</button>`;
     if (!o) return `<h1>Empty patch of sky</h1><p>No star here on the map.${patch ? ` It\u2019s part of ${esc(patch.name)}.` : ''} Zoom in to show fainter ones.</p>
       <button class="main" data-do="live">Close</button>${patch ? `<button data-do="open" data-id="${esc(patch.id)}" style="width:100%">About ${esc(patch.name)}</button>` : ''}`;
     if (o.kind === 'constellation') {
@@ -377,7 +389,7 @@ const panels = {
     <p id="place_error" role="alert" class="soft">The nearest city is close enough. West and south are negative.</p>
     <button class="main" data-do="save_place">Save</button><button data-do="locate" style="width:100%">Use my exact location</button>`,
   settings: () => `<h2 style="margin-top:0">Sensor readings</h2><div id="readings"></div><div class="row"><button data-do="copy" id="copy_btn">Copy readings</button><button data-do="reset">Reset alignment</button>${state.mode === 'drag' ? '<button data-do="start">Use sensors</button>' : '<button data-do="drag">Drag instead</button>'}</div>
-    <p class="soft" style="margin:14px 0">Planes and satellites aren\u2019t identified in this version. Tap any star, planet or constellation name to see what it is. Data: d3-celestial, HYG Database (CC BY-SA 4.0), Astronomy Engine.</p><button class="main" data-do="live">Done</button>`,
+    <p class="soft" style="margin:14px 0">Planes and satellites aren\u2019t identified in this version. Tap any star, planet or constellation name to see what it is. Data: <a href="https://github.com/ofrohn/d3-celestial">d3-celestial</a>, <a href="https://github.com/cosinekitty/astronomy">Astronomy Engine</a> and distances adapted from the <a href="https://github.com/astronexus/HYG-Database">HYG Database</a> (<a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>).</p><button class="main" data-do="live">Done</button>`,
 };
 function go(name) {
   state.screen = name; const p = $('panel');
@@ -401,7 +413,7 @@ function tick_text() {
 
 const actions = {
   start: () => start_sensors(),
-  drag: () => { window.removeEventListener(sensor_type, on_orientation); state.mode = 'drag'; const a = E.to_azalt(state.axes.forward); state.look = { az: a.az, alt: E.clamp(a.alt, -10, 89) }; state.axes = E.look_axes(state.look.az, state.look.alt); go('live'); },
+  drag: () => { window.removeEventListener(sensor_type, on_orientation); state.mode = 'drag'; const a = E.to_azalt(state.axes.forward); state.look = { az: a.az, alt: E.clamp(a.alt, -10, 89) }; state.axes = E.look_axes(state.look.az, state.look.alt); enter(); },
   live: () => { state.target = null; state.con = null; go('live'); },
   open: d => { const o = find(d.id); look_at(o); select(o); },
   zoom: d => set_fov(state.fov * (d.k === 'in' ? 1 / C.view.zoom_step : C.view.zoom_step)),
@@ -415,7 +427,7 @@ const actions = {
   list: () => go('list'),
   find: d => { look_at(find(d.id)); go('live'); },
   lineup: d => line_up(d.id),
-  reset: () => { Object.assign(state.sensor, { offset: null, locked: false }); go('live'); },
+  reset: () => { reset_alignment(); go('live'); },
   copy: async () => { try { await navigator.clipboard.writeText(readings()); $('copy_btn').textContent = 'Copied'; } catch { $('copy_btn').textContent = 'Select the text above to copy'; } },
   save_place: () => {
     const num = id => Number($(id).value.trim().replace(',', '.').replace('\u2212', '-')), lat = num('lat'), lon = num('lon');
@@ -431,7 +443,7 @@ const actions = {
 };
 function set_place(p) {
   if (!state.sensor.locked && !state.sensor.absolute) state.sensor.offset = null;
-  state.place = p; store.set('place', p); refresh_sky(); go('live');
+  state.need_place = false; state.place = p; store.set('place', p); refresh_sky(); go('live');
 }
 $('panel').addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (b) actions[b.dataset.do](b.dataset); });
 $('panel').addEventListener('change', e => { if (e.target.id === 'city' && C.places[e.target.value]) [$('lat').value, $('lon').value] = C.places[e.target.value]; });

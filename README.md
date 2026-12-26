@@ -27,7 +27,7 @@ node --test
 
 ## Deployed
 - Day snapshot: `2026-12-25 - Constellation` (frozen; never edited)
-- Living version: `live/Constellation.html` (updated by every later change)
+- Later changes go to a living version, `live/Constellation.html` (none yet)
 
 ## Data and licenses
 - Planet positions: [Astronomy Engine](https://github.com/cosinekitty/astronomy), MIT (notice in `vendor/astronomy.js`)

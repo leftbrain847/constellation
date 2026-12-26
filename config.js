@@ -28,6 +28,8 @@ const CONFIG = {
     aim_error_max: 22,
     aim_error_default: 12,
     aim_error_calibrated: 4,
+    line_up_alt: [3, 60],       // only line up on things this high: near overhead, a small miss swings the whole map
+    line_up_max_mag: 3,
     aim_error_drag: 1.5,        // at the default zoom; shrinks as you zoom in
     // the better the aim, the fainter it looks and the less brightness counts: [aim error, faintest magnitude, brightness weight]
     precision: [[0.2, 6, 0.25], [1.5, 5, 0.4], [4, 4, 0.75], [7, 3, 1.1], [22, 2.6, 1.1]],
@@ -109,7 +111,7 @@ const CONFIG = {
 
   motion_answers: {
     still: 'Then this answer stands. Planets shine steadily; stars twinkle.',
-    twinkle: 'Flashing colors without moving is a star low in the sky. The air is bending its light.',
+    twinkle: 'If it isn\u2019t moving, that\u2019s twinkling: the air is bending its light. Bright things low in the sky flash the most.',
     glide: 'Then it\u2019s not {name}. A steady light that crosses the sky in a few minutes is a satellite, possibly the Space Station. This version can\u2019t say which one.',
     blink: 'Then it\u2019s not {name}. Blinking or red and green lights that move mean an aircraft. This version can\u2019t say which flight.',
   },

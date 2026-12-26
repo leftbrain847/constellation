@@ -60,7 +60,17 @@ test('every star, line and label belongs to a known constellation', () => {
   assert.ok(S.stars.every(s => S.constellations[s[7]]));
   assert.ok(S.stars.every(s => s[6]) && S.deep.length > 50);
 });
+test('no two stars share a proper name', () => {
+  const names = S.stars.map(s => s[5]).filter(Boolean); assert.equal(new Set(names).size, names.length);
+  assert.equal(S.stars.find(s => s[5] === 'Alnair')[7], 'Gru'); assert.equal(S.stars.find(s => s[5] === 'Markab')[7], 'Peg');
+});
+test('lining up is limited to heights where a small miss stays small', () => {
+  const [, top] = I.line_up_alt, miss = 3; assert.ok(Math.asin(Math.sin(miss * E.D) / Math.cos(top * E.D)) / E.D < 7);
+});
 test('known distances', () => { near(star(XMAS, 'Sirius').ly, 8.6, .1); near(star(XMAS, 'Vega').ly, 25, .5); });
+test('built page carries every license notice', () => {
+  const html = build(); for (const t of ['Olaf Frohn', 'Redistributions of source code', 'HYG Database by David Nash', 'by-sa/4.0', 'Don Cross', 'Permission is hereby granted']) assert.ok(html.includes(t), t);
+});
 test('built page is one file with no outside loads', () => {
   const html = build(); assert.ok(!/<script[^>]+src=|<link[^>]+href=|@import|url\(/i.test(html.replace(/\/\*[\s\S]*?\*\//g, '')));
 });
